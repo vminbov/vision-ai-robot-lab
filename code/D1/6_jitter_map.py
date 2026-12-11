@@ -48,6 +48,11 @@ if always.any():
     summary["median_mm"] = round(float(np.median(j)), 3)
     summary["p95_mm"] = round(float(np.percentile(j, 95)), 3)
     summary["max_mm"] = round(float(j.max()), 3)
+series_file = folder / "series.json"  # 예전에 찍은 폴더에는 표면 평활화 값이 없을 수 있다
+if series_file.is_file():
+    smoothing = json.loads(series_file.read_text(encoding="utf-8")).get("surface_smoothing")
+    if smoothing is not None:
+        print(f"표면 평활화 (찍을 때 값): {smoothing}")
 (folder / "jitter.json").write_text(json.dumps(summary), encoding="utf-8")
 
 left = cv2.applyColorMap((np.clip(np.nan_to_num(jitter) / JITTER_MAX, 0, 1) * 255).astype(np.uint8), cv2.COLORMAP_JET)

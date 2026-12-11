@@ -6,7 +6,7 @@
 
 | 날 | 폴더 | 오늘 하는 일 |
 |---|---|---|
-| D1 | [code/D1](code/D1/README.md) | 실습 장비 구성, depth map 저장·읽기, 노이즈 재기 |
+| D1 | [code/D1](code/D1/README.md) | 실습 장비 구성, depth map 저장·읽기, 노이즈 재기, 노출·표면 평활화를 코드로 바꾸기와 중앙값 필터로 노이즈 줄이기 |
 | D2 | [code/D2](code/D2/README.md) | 바닥을 빼고 물체 찾기 |
 | D3 | [code/D3](code/D3/README.md) | 라벨링 |
 | D4 | [code/D4](code/D4/README.md) | 전이학습(이미 학습된 검출 모델을 우리 물체 사진으로 다시 학습) |
