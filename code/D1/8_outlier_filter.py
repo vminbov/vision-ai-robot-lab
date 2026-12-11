@@ -66,14 +66,14 @@ def add_outliers(points):
 def run_sor(cloud):
     """SOR를 걸어 남긴 점 번호를 돌려준다."""
     # TODO(빈칸 1): remove_statistical_outlier(이웃 수, 표준편차 배수). t22와 같다
-    _, kept = ____
+    _, kept = cloud.remove_statistical_outlier(SOR_NEIGHBORS, SOR_STD)
     return kept
 
 
 def run_ror(cloud):
     """ROR를 걸어 남긴 점 번호를 돌려준다."""
     # TODO(빈칸 2): remove_radius_outlier(이웃 최소 개수, 반지름). 위쪽 상수 ROR_POINTS, ROR_RADIUS_MM을 쓴다
-    _, kept = ____
+    _, kept = cloud.remove_radius_outlier(ROR_POINTS, ROR_RADIUS_MM)
     return kept
 
 

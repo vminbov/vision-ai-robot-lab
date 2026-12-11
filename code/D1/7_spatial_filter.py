@@ -51,7 +51,7 @@ def median_filter(depth):
     valid = np.isfinite(depth) & (depth > 0)
     filled = np.where(valid, depth, 0).astype(np.float32)
     # TODO(빈칸 1): filled에 KSIZE 크기 중앙값 필터를 건다 (t21).
-    blurred = ____
+    blurred = cv2.medianBlur(filled, KSIZE)
     blurred[~valid] = np.nan
     blurred[blurred <= 0] = np.nan
     return blurred
@@ -60,7 +60,7 @@ def median_filter(depth):
 def noise(stack):
     """픽셀마다 장 사이 표준편차(mm)."""
     # TODO(빈칸 2): 장 방향(axis=0)으로 NaN을 빼고 표준편차를 구한다 (t17).
-    return ____
+    return np.nanstd(stack, axis=0)
 
 
 def report(label, jitter, mask):
