@@ -1,0 +1,20 @@
+{
+  "cloud": "captures/cloud_off.ply",
+  "original": 1057118,
+  "outliers": 10571,
+  "seed": 0,
+  "sor": {
+    "neighbors": 20,
+    "std": 2.0,
+    "removed_outliers": 10544,
+    "lost_original": 2890,
+    "seconds": 0.69
+  },
+  "ror": {
+    "radius_mm": 1.0,
+    "points": 8,
+    "removed_outliers": 10568,
+    "lost_original": 18174,
+    "seconds": 0.81
+  }
+}

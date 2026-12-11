@@ -1,0 +1,1 @@
+{"ksize": 5, "pixels_pct": 79.52, "before": {"median_mm": 0.102, "p95_mm": 0.26}, "after": {"median_mm": 0.054, "p95_mm": 0.135}, "strong": {"median_mm": 0.031, "p95_mm": 0.133}, "edge_row_v": 426}
