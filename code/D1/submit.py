@@ -10,11 +10,11 @@ import json
 from pathlib import Path
 
 # 오전 장면 과제: 줄자로 카메라 앞면에서 작업대 바닥 가운데까지 (mm)
-RULER_FLOOR_MM = None
+RULER_FLOOR_MM = 430
 # 오전 장면 과제: 손이 depth 창에서 검게 바뀐 높이에서 카메라 앞면까지 (mm)
-RULER_NEAR_MM = None
+RULER_NEAR_MM = 200
 # 실습 3: 자로 잰 물체 높이 (mm). 이름은 2_capture.py에 준 이름과 같게. 물체는 50 mm 이하. 예: {"box": 45, "tape": 42, "block": 30}
-RULER_HEIGHT_MM = {}
+RULER_HEIGHT_MM = {"box": 43, "ruler": 12, "coster": 8}
 
 CAP = Path("captures")
 LIVE_NAMES = ["floor", "box", "metal", "black", "clear", "near"]
