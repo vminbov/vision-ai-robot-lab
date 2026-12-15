@@ -52,7 +52,7 @@ def load_tool_cam() -> tuple[np.ndarray, bool]:
     t = np.array(data.get("T_tool_cam"), dtype=float)
     if t.shape != (4, 4) or not np.allclose(t[3], [0, 0, 0, 1]):
         raise SystemExit("T_tool_cam은 4×4 행렬이고 마지막 줄이 [0, 0, 0, 1]이어야 합니다.")
-    if not np.allclose(t[:3, :3] @ t[:3, :3].T, np.eye(3), atol=1e-3):
+    if not np.allclose(t[:3, :3] @ t[:3, :3].T, np.eye(3), atol=1e-3) or not np.isclose(np.linalg.det(t[:3, :3]), 1.0, atol=1e-3):
         raise SystemExit("T_tool_cam의 방향 R(왼쪽 위 3×3)이 회전 행렬이 아닙니다.")
     if np.abs(t[:3, 3]).max() < TOOL_CAM_MIN_MM:
         raise SystemExit(f"T_tool_cam의 이동 성분이 모두 {TOOL_CAM_MIN_MM:.0f}보다 작습니다. m 단위로 보입니다. 이동 성분이 mm인 T_tool_cam.json을 강사에게 받으세요. 저장하지 않았습니다.")

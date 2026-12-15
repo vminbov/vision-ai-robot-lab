@@ -1,4 +1,4 @@
-"""D4 t01 — 남은 사진을 5장마다 1장 검증용으로 나눈다. 1_export_dataset.py의 split 계산과 같은 줄.
+"""D4 t01 — 남은 사진을 5장마다 1장 검증용으로 나눈다. photo_dataset.py의 split_leak()과 같은 줄. 옛 방식이라 검증용 사진의 앞뒤 사진이 학습용에 들어간다. 이 문제는 t11과 실습 2에서 본다.
 
 실행: python t01_val_split.py
 """

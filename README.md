@@ -14,7 +14,7 @@
 | D6 | [code/D6](code/D6/README.md) | 2단계: 카메라 좌표를 로봇 좌표로 바꾸기 |
 | D7 | [code/D7](code/D7/README.md) | 3단계: 모션 |
 | D8 | [code/D8](code/D8/README.md) | 4단계: 그리퍼 통합 |
-| D9 | [code/D9](code/D9/README.md) | 통합 시연 |
+| D9 | [code/D9](code/D9/README.md) | 통합 시연, 결과보고서 PPT와 발표평가 |
 
 ## 필요한 것
 
@@ -58,7 +58,7 @@ git stash pop
 
 | 만드는 날 | 파일 | 쓰는 날 |
 |---|---|---|
-| D3 | 클래스별로 나눈 덩어리 사진(`labels/`) | D4 |
+| D3 | 클래스별로 나눈 contour 사진(`labels/`) | D4 |
 | D4 | 학습한 모델 `model.pt` | D5부터(복사해서 쓴다) |
 | D5 | 목표 물체 `target.json` | D6 |
 | D6 | 로봇 좌표 `base_target.json`, 로봇 설정 `robot.json`, `robot_io.py` | D7, D8 |

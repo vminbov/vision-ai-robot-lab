@@ -2,12 +2,13 @@
 
 실행: python 3_find_objects.py   (1_capture_pair.py를 먼저 실행한다)
 연습: python 3_find_objects.py sample   (카메라 없이. python 0_make_sample.py가 만든 captures/sample의 연습 영상을 쓰고, 결과도 captures/sample 폴더에 쓴다)
-결과: 터미널에 물체 표, captures/mask.png, captures/objects.png, captures/objects.json. 아무 키나 누르면 창이 닫힌다
+결과: 터미널에 물체 표와 opening 전·후 마스크 칸 수, captures/mask.png(opening 뒤), captures/mask_raw.png(H_MIN만 적용한 opening 전), captures/objects.png, captures/objects.json. 아무 키나 누르면 창이 닫힌다
 - 실행할 때마다 H_MIN, MIN_AREA, 찾은 개수를 captures/threshold_log.csv 끝에 덧붙인다.
-- 이름을 붙여 실행하면(python 3_find_objects.py center 또는 edge) 물체 표를 captures/objects_center.json이나 objects_edge.json에, 그림을 objects_center.png나 objects_edge.png에 저장한다. threshold_log.csv, mask.png, objects.png, objects.json은 건드리지 않는다.
+- 이름을 붙여 실행하면(python 3_find_objects.py center 또는 edge) 물체 표를 captures/objects_center.json이나 objects_edge.json에, 그림을 objects_center.png나 objects_edge.png에 저장한다. threshold_log.csv, mask.png, mask_raw.png, objects.png, objects.json은 건드리지 않는다.
 - 연습(sample)은 위 파일을 모두 captures/sample 폴더 안에 쓰고, 실제 captures 파일은 건드리지 않는다. sample과 center(또는 edge)를 함께 줄 수도 있다.
-- 빈칸 두 줄은 t07_mask.py, t11_min_area.py에서 채운 줄과 같다.
-- D3(덩어리 잘라 저장)와 D5(검출)에서 find_objects 함수를 그대로 가져다 쓴다.
+  연습 center, edge는 captures/sample/scenes/center_depth.tiff, edge_depth.tiff(물체 하나만 가운데·가장자리에 놓은 연습 장면)를 읽는다.
+- 빈칸 두 줄은 t05_mask.py, t09_min_area.py에서 채운 줄과 같다.
+- D3 find_objects.py가 이 함수를 고쳐 쓴다.
 """
 
 import csv
@@ -18,9 +19,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from submit import PLACED_COUNT, num
+
 H_MIN = 5.0  # mm. 바닥보다 이만큼 넘게 높으면 물체로 본다
 MIN_AREA = 500  # px. 이보다 작은 덩어리는 버린다
-KERNEL = np.ones((5, 5), np.uint8)  # 작은 점 지우기(열기)에 쓰는 5×5 네모. 이보다 작은 점이 지워진다
+KERNEL = np.ones((5, 5), np.uint8)  # 작은 점 지우기(opening)에 쓰는 5×5 네모. 이보다 작은 점이 지워진다
 
 
 def long_side_angle(w: float, h: float, angle: float) -> float:
@@ -53,17 +56,18 @@ def find_objects(floor: np.ndarray, depth: np.ndarray) -> tuple[list[dict], np.n
     valid = np.isfinite(floor) & np.isfinite(depth) & (floor > 0) & (depth > 0)
     height = np.where(valid, floor - depth, 0).astype(np.float32)
 
-    # TODO(빈칸 1): 높이가 H_MIN보다 큰 칸은 255, 나머지는 0인 uint8 마스크를 만든다. t07과 같다. 끝에 .astype(np.uint8)이 필요하다.
+    # TODO(빈칸 1): 높이가 H_MIN보다 큰 칸은 255, 나머지는 0인 uint8 마스크를 만든다. t05와 같다. 끝에 .astype(np.uint8)이 필요하다.
+    # 사용법: ((a > 3) * 7).astype(np.uint8) → 3보다 큰 칸은 7, 나머지는 0인 uint8 배열. 예: ((a < 3) * 100).astype(np.uint8)
     mask = ____
     if mask.dtype != np.uint8:
-        raise SystemExit(f"빈칸 1의 mask가 uint8이 아니라 {mask.dtype}입니다. t07처럼 .astype(np.uint8)를 붙이세요.")
+        raise SystemExit(f"빈칸 1의 mask가 uint8이 아니라 {mask.dtype}입니다. t05처럼 .astype(np.uint8)를 붙이세요.")
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, KERNEL)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     objects = []
     for contour in contours:
         area = cv2.contourArea(contour)
-        # TODO(빈칸 2): 면적이 MIN_AREA보다 작은 덩어리는 건너뛴다. t11과 같다.
+        # TODO(빈칸 2): 면적이 MIN_AREA보다 작은 덩어리는 건너뛴다. t09와 같다.
         if ____:
             continue
         rect = cv2.minAreaRect(contour)
@@ -100,6 +104,23 @@ def draw(color: np.ndarray, objects: list[dict]) -> np.ndarray:
     return out
 
 
+def print_threshold_summary(log: Path) -> None:
+    """threshold_log.csv의 마지막 줄(우리 조 값)과, 찾은 개수가 submit.py의 PLACED_COUNT와 맞은 H_MIN·MIN_AREA의 가장 작은 값과 가장 큰 값을 출력한다."""
+    with log.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    last = rows[-1]
+    print(f"마지막 실행(우리 조 값): H_MIN={last['h_min_mm']} mm, MIN_AREA={last['min_area_px']} px, 찾은 개수 {last['count']}개")
+    placed = num(PLACED_COUNT)  # '3'처럼 따옴표를 붙여 넣어도 숫자로 읽는다
+    if placed is None:
+        print("submit.py의 PLACED_COUNT에 놓은 물체 수를 넣고 다시 실행하면 개수가 맞은 값의 범위를 출력한다.")
+        return
+    good = [r for r in rows if int(r["count"]) == placed]
+    for col, name in (("h_min_mm", "H_MIN"), ("min_area_px", "MIN_AREA")):
+        values = sorted(float(r[col]) for r in good)
+        found = f"{values[0]:g} ~ {values[-1]:g}" if values else "아직 없음"
+        print(f"  개수가 {placed:g}개로 맞은 {name}: {found} ({len(rows)}번 실행 중 {len(good)}번)")
+
+
 def save_results(cap: Path, name: str, objects: list[dict]) -> None:
     """물체 표를 <cap>/<name>.json에 저장한다. 이름이 objects(실행 인자 없음)일 때만 H_MIN, MIN_AREA, 개수를 threshold_log.csv에 덧붙인다."""
     rows = [{"u_px": o["u"], "v_px": o["v"], "z_mm": o["z"], "height_mm": o["height"], "angle_deg": o["angle"], "area_px": o["area"]} for o in objects]
@@ -113,6 +134,7 @@ def save_results(cap: Path, name: str, objects: list[dict]) -> None:
         if new:
             writer.writerow(["h_min_mm", "min_area_px", "count"])
         writer.writerow([H_MIN, MIN_AREA, len(objects)])
+    print_threshold_summary(log)
 
 
 def main() -> None:
@@ -126,7 +148,10 @@ def main() -> None:
         if args[0] not in ("center", "edge"):
             raise SystemExit(f"실행 인자는 center나 edge만 쓴다(입력: {args[0]}). 실습 3은 인자 없이 python 3_find_objects.py로 실행한다(연습은 python 3_find_objects.py sample).")
         name = f"objects_{args[0]}"
-    paths = [cap / "floor_depth.tiff", cap / "scene_depth.tiff", cap / "scene_color.png"]
+    scene_dir = cap / "scenes" if practice and name != "objects" and (cap / "scenes" / f"{args[0]}_depth.tiff").exists() else None  # 연습 center, edge는 물체 하나만 놓은 장면을 쓴다
+    paths = [cap / "floor_depth.tiff",
+             scene_dir / f"{args[0]}_depth.tiff" if scene_dir else cap / "scene_depth.tiff",
+             scene_dir / f"{args[0]}_color.png" if scene_dir else cap / "scene_color.png"]
     missing = [p for p in paths if not p.exists()]
     if missing:
         how = "python 0_make_sample.py를 먼저 실행하세요" if practice else "1_capture_pair.py를 먼저 실행하세요. 카메라가 없으면 python 0_make_sample.py 다음 python 3_find_objects.py sample로 연습합니다"
@@ -140,6 +165,9 @@ def main() -> None:
         raise SystemExit("영상 크기가 서로 다릅니다. 강사에게 알려 주세요.")
 
     objects, mask = find_objects(floor, depth)
+    valid = np.isfinite(floor) & np.isfinite(depth) & (floor > 0) & (depth > 0)
+    raw = (np.where(valid, floor - depth, 0) > H_MIN).astype(np.uint8) * 255  # opening 전 마스크: H_MIN만 적용했다
+    print(f"opening 전 마스크 {int((raw > 0).sum())} px, opening 뒤 {int((mask > 0).sum())} px")
     print(f"찾은 물체: {len(objects)}개  (H_MIN={H_MIN} mm, MIN_AREA={MIN_AREA} px)")
     print(" #      u      v   Z(mm)  높이(mm)  각도(°)  면적(px)")
     for i, o in enumerate(objects):
@@ -148,8 +176,9 @@ def main() -> None:
     result = draw(color, objects)
     if name == "objects":
         cv2.imwrite(str(cap / "mask.png"), mask)
+        cv2.imwrite(str(cap / "mask_raw.png"), raw)
         cv2.imwrite(str(cap / "objects.png"), result)
-        saved = f"{cap.as_posix()}/mask.png, {cap.as_posix()}/objects.png"
+        saved = f"{cap.as_posix()}/mask.png, {cap.as_posix()}/mask_raw.png, {cap.as_posix()}/objects.png"
     else:  # center, edge 실행은 제출물 mask.png, objects.png를 덮어쓰지 않는다
         cv2.imwrite(str(cap / f"{name}.png"), result)
         saved = f"{cap.as_posix()}/{name}.png"

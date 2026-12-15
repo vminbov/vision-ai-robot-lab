@@ -2,13 +2,15 @@
 
 실행: python 2_summarize_log.py                     demo_log.csv (시연마다 따로)
       python 2_summarize_log.py ../D8/run_log.csv   D8 실행 기록 (시연 열이 없어 모드마다 따로)
-- 완주 = 4단계를 끝까지 갔고, DO 확인이 「아니오」가 아니다. 연습은 DO 순서를 화면 출력으로 대신한다
-- 시간은 결과가 「완주」인 회로 낸다(DO 확인 「아니오」인 회 포함). 멈춘 회는 뒤 단계 시간이 비어 있다
-- 결과는 captures/summary_<파일 이름>.json에도 저장한다 (submit.py가 읽는다). 실패 사례(failure_case)는 처음 멈춘 회나 DO 순서가 틀린 회이고, 둘 다 없으면 가장 오래 걸린 회다
+- 완주 = 2_run_all.py 결과가 「완주」인 회 (DO 켜고 끄는 순서는 D8에서 펜던트로 확인했다)
+- 시간은 결과가 「완주」인 회로 낸다. 멈춘 회는 뒤 단계 시간이 비어 있다
+- ../D8/run_log.csv를 주면 마지막에 우리 조 시간 어림도 보여 준다: 실습실 완주 줄 중 시각이 가장 이른 3회(D8 실습 3)로 한 회 평균, 연속 시연 1_demo.py의 DEMO_RUNS회 예상 시간, 가장 오래 걸린 단계
+- 결과는 captures/summary_<파일 이름>.json에도 저장한다. 실패 사례(failure_case)는 처음 멈춘 회이고, 멈춘 회가 없으면 가장 오래 걸린 회다. 정렬 변형은 따로 묶고 놓을 곳별 횟수(spots)를 더한다
 """
 
 import csv
 import json
+import re
 import sys
 from collections import Counter  # Counter: 같은 값이 몇 번 나왔는지 세어 주는 도구
 from pathlib import Path
@@ -29,40 +31,38 @@ def load(path: Path) -> list[dict[str, str]]:
 
 def summarize(name: str, rows: list[dict[str, str]]) -> dict:
     print(f"\n[{name}]  {len(rows)}회")
-    # TODO(빈칸 1): 4단계를 끝까지 간 회의 결과 칸 값. run_log.csv의 결과 열을 열어 본다. 글자 값이라 따옴표로 감싼다.
-    finished = [r for r in rows if r["결과"] == ____]
-    done = [r for r in finished if r.get("DO 확인") != "아니오"]
-    print(f"완주 {len(done)}/{len(rows)}")
-    if len(done) < len(finished):
-        print(f"  4단계는 끝났지만 DO 순서가 틀린 회 {len(finished) - len(done)}")
+    finished = [r for r in rows if r["결과"] == "완주"]
+    print(f"완주 {len(finished)}/{len(rows)}")
 
     stops = Counter(r["결과"] for r in rows)
     counts = []
     for i, s in enumerate(STAGES, 1):
-        # TODO(빈칸 2): 결과 칸에 멈춘 단계가 「2단계 검출」처럼 적혀 있다. 단계 이름이 든 변수를 쓴다.
-        counts.append(f"{i} {s} {stops[f'{i}단계 {____}']}")
+        counts.append(f"{i} {s} {stops[f'{i}단계 {s}']}")
     print("멈춘 단계: " + " · ".join(counts))
 
     reasons = Counter((r["결과"], r["멈춘 이유"]) for r in rows if r["결과"] != "완주")
     for (stage, reason), n in reasons.most_common():
-        print(f"  {n}회  {stage}: {reason}")
+        nums = [r["회"] for r in rows if (r["결과"], r["멈춘 이유"]) == (stage, reason) and r.get("회")]  # demo_log.csv는 회 번호가 있고 run_log.csv는 없다
+        where = f": {', '.join(nums)}회째" if nums else ""
+        print(f"  {stage}: {reason}  ({n}건{where})")
 
     result = {
         "runs": len(rows),
-        "finished": len(finished),
-        "done": len(done),
+        "done": len(finished),
         "results": dict(stops),
         "reasons": [{"result": st, "reason": why, "n": n} for (st, why), n in reasons.most_common()],
         "avg_s": {},
         "max_s": {},
         "slowest_stage": "",
         "failure_case": {},
+        "spots": dict(Counter(r["놓을 곳"] for r in rows if r.get("놓을 곳"))),
     }
-    stopped = [r for r in rows if r["결과"] != "완주" or r.get("DO 확인") == "아니오"]  # 멈춘 회와 DO 순서가 틀린 회
+    if result["spots"]:
+        print("놓을 곳: " + " · ".join(f"{spot} {n}회" for spot, n in result["spots"].items()))
+    stopped = [r for r in rows if r["결과"] != "완주"]
     if stopped:
         first = stopped[0]
-        wrong_do = first["결과"] == "완주"
-        result["failure_case"] = {"result": "DO 순서 틀림" if wrong_do else first["결과"], "reason": "4단계는 끝났지만 DO 확인이 「아니오」" if wrong_do else first["멈춘 이유"], "time": first.get("시각", "")}
+        result["failure_case"] = {"result": first["결과"], "reason": first["멈춘 이유"], "time": first.get("시각", "")}
 
     if not finished:
         print("완주한 회가 없어 단계별 시간을 내지 않습니다.")
@@ -80,13 +80,31 @@ def summarize(name: str, rows: list[dict[str, str]]) -> dict:
     return result
 
 
+def estimate_demo_time(rows: list[dict[str, str]]) -> None:
+    """D8 실습실 완주 3회(시각이 가장 이른 3줄)의 평균으로 연속 시연 시간을 어림한다."""
+    real = sorted((r for r in rows if r["모드"] == "실습실" and r["결과"] == "완주"), key=lambda r: r["시각"])[:3]
+    if len(real) < 3:
+        print("\n시간 어림: D8 실습실 완주 3회가 없어 내지 않습니다.")
+        return
+    match = re.search(r"^DEMO_RUNS\s*=\s*(\d+)", Path("1_demo.py").read_text(encoding="utf-8"), re.MULTILINE)
+    n = int(match.group(1)) if match else 5
+    avg = {s: sum(float(r[f"{s}_s"]) for r in real) / 3 for s in STAGES}
+    mean = sum(avg.values())
+    slow = max(avg, key=avg.get)
+    print(f"\n시간 어림 (D8 실습실 완주 3회): 한 회 평균 {mean:.1f} s,  {n}회 예상 {mean * n:.1f} s,  가장 오래 걸린 단계 {slow} {avg[slow]:.1f} s ({avg[slow] / mean:.0%})")
+
+
 def main() -> None:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("demo_log.csv")
     groups: dict[str, list[dict[str, str]]] = {}
     for r in load(path):
         name = f"시연 {r['시연']}  {r['모드']}" if "시연" in r else f"{path.name}  {r['모드']}"
+        if r.get("변형") == "정렬":
+            name += "  정렬"  # 정렬 변형은 따로 묶는다. 기본 시연의 k/N에 섞이지 않는다
         groups.setdefault(name, []).append(r)
     summary = {name: summarize(name, rows) for name, rows in groups.items()}
+    if path.name == "run_log.csv":
+        estimate_demo_time(load(path))
     out = Path("captures") / f"summary_{path.stem}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

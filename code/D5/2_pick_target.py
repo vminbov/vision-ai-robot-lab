@@ -7,7 +7,7 @@
 결과: 화면에 물체 표(점수 높은 순), captures/target.png, target.json
       objects.csv(물체 표, 실행할 때마다 덮어쓴다), runs.csv(실행마다 한 줄씩 덧붙인다. 제출 파일)
 - u, v: 마스크를 감싼 가장 작은 회전 사각형(minAreaRect)의 중심 (px)
-- Z: 마스크 안에서 depth 값이 있는 픽셀의 depth 중앙값 (mm, 카메라에서 물체 윗면까지 거리)
+- Z: 마스크 안에서 depth 값이 있는 픽셀의 depth 중앙값 (mm, 카메라에서 물체 윗면까지 거리). 빈칸(%)은 마스크 안에서 depth가 빈 픽셀의 비율이다
 - 각도: 사각형 긴 변 방향, −90°~90° (화면에서 +는 시계 방향). D2와 같은 기준이다
 target.png: 물체마다 마스크 외곽선(검정)과 사각형·중심(회색), 목표 물체는 주황. 글자는 '#번호 클래스 각도'
 목표 물체를 못 찾으면 target.json을 만들지 않는다. 지난번 target.json도 지운다(옛 결과로 로봇이 움직이지 않게).
@@ -53,6 +53,7 @@ def measure(mask: np.ndarray, depth: np.ndarray) -> dict | None:
     cv2.drawContours(region, [contour], -1, 1, cv2.FILLED)
     valid = np.isfinite(depth) & (depth > 0)  # 빈 픽셀(NaN, 0)은 False
     # TODO(빈칸 1): 조각 안이면서 depth 값이 있는 픽셀만 True인 식을 쓴다. region과 valid를 둘 다 쓴다.
+    # 사용법: `&`는 bool 배열 두 개를 칸마다 AND 한다. 예: (a > 3) & (b < 5). region은 0/1 숫자 배열이므로 먼저 `region > 0`처럼 bool로 바꾼다.
     inside = ____
     if not inside.any():
         return None
@@ -62,6 +63,7 @@ def measure(mask: np.ndarray, depth: np.ndarray) -> dict | None:
         "z": float(np.median(depth[inside])),  # 중심 한 점 대신 마스크 안 중앙값
         "angle": long_side_angle(w, h, angle),
         "area": cv2.contourArea(contour),
+        "nan_pct": 100 * (1 - float(inside.sum()) / float(region.sum())),  # 조각 안에서 depth가 빈 픽셀 비율(%). 옆면·번들거리는 면이 크면 커진다
         "contour": contour,
         "rect": rect,
     }
@@ -108,9 +110,9 @@ def save_objects(objects: list[dict]) -> None:
     """물체 표를 objects.csv로 저장한다 (제출 파일)."""
     with open(OBJECTS_PATH, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["no", "class", "score", "u", "v", "z_mm", "angle_deg", "area_px"])
+        w.writerow(["no", "class", "score", "u", "v", "z_mm", "angle_deg", "area_px", "nan_pct"])
         for i, o in enumerate(objects):
-            w.writerow([i, o["label"], round(o["score"], 2), round(o["u"], 1), round(o["v"], 1), round(o["z"], 1), round(o["angle"], 1), int(o["area"])])
+            w.writerow([i, o["label"], round(o["score"], 2), round(o["u"], 1), round(o["v"], 1), round(o["z"], 1), round(o["angle"], 1), int(o["area"]), round(o["nan_pct"], 1)])
 
 
 def log_run(objects: list[dict], target: dict | None) -> None:
@@ -152,9 +154,9 @@ def main() -> None:
         objects.append(o)
 
     print(f"찾은 물체: {len(objects)}개  (SCORE_MIN={SCORE_MIN}, 클래스 {classes})")
-    print(" #  클래스  점수       u       v   Z(mm)  각도(°)  면적(px)")
+    print(" #  클래스  점수       u       v   Z(mm)  각도(°)  면적(px)  빈칸(%)")
     for i, o in enumerate(objects):
-        print(f"{i:2d} {o['label']:6d} {o['score']:5.2f} {o['u']:7.1f} {o['v']:7.1f} {o['z']:7.1f} {o['angle']:8.1f} {o['area']:9.0f}")
+        print(f"{i:2d} {o['label']:6d} {o['score']:5.2f} {o['u']:7.1f} {o['v']:7.1f} {o['z']:7.1f} {o['angle']:8.1f} {o['area']:9.0f} {o['nan_pct']:8.1f}")
 
     save_objects(objects)
     target = choose(objects)
