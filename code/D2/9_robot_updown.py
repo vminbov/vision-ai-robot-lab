@@ -137,7 +137,7 @@ def updown(robot, n: int) -> None:
     start = robot.tool_pose()
     limits = limits_around(start)
     # TODO(빈칸): 내려갈 자리의 Z. 처음 Z에서 DOWN_MM만큼 아래다.
-    down_z = ____
+    down_z = start.z_mm - DOWN_MM
     down = rio.Pose(start.x_mm, start.y_mm, down_z, start.rotation_deg)
     print(f"처음 Z {start.z_mm:.1f} mm, 내려갈 Z {down_z:.1f} mm, 속도 {SPEED_MM_S:g} mm/s, {n}번")
     if REAL:

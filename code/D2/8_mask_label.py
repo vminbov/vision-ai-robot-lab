@@ -26,7 +26,7 @@ def iou(a: np.ndarray, b: np.ndarray) -> float:
     """두 마스크(True = 물체)가 겹치는 비율. 같으면 1, 하나도 안 겹치면 0."""
     both = (a & b).sum()
     # TODO(빈칸): 둘 중 하나라도 물체인 칸 수. t14와 같다.
-    either = ____
+    either = (a | b).sum()
     return float(both / either) if either else 0.0
 
 

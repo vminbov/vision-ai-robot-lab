@@ -91,7 +91,7 @@ def inject(case: str, floor: np.ndarray, depth: np.ndarray, base: dict, rng: np.
     w = depth.shape[1]
     if case == "sheet":
         # TODO(빈칸 1): 판을 깔면 표면이 카메라에 SHEET_MM만큼 가까워진다. depth는 카메라에서의 거리다. 판을 깐 장면 depth를 만든다.
-        return floor, ____
+        return floor, depth - SHEET_MM
     if case == "tilt":
         return floor + np.linspace(0, TILT_MM, w, dtype=np.float32)[None, :], depth
     if case == "noise":
@@ -107,7 +107,7 @@ def inject(case: str, floor: np.ndarray, depth: np.ndarray, base: dict, rng: np.
         region = (slice(y, y + bh), slice(x, x + bw))
         broken = floor.copy()
         # TODO(빈칸 2): 그 자리에 물체가 놓인 채 찍은 바닥 사진은 그 자리가 물체 윗면까지 가까운 depth다. 장면 depth의 같은 자리(region)를 넣는다.
-        broken[region] = ____
+        broken[region] = depth[region]
         return broken, depth
     return np.full_like(floor, np.nanmedian(floor[floor > 0])), depth  # flat_floor
 
