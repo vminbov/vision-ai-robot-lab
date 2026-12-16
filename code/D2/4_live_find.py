@@ -3,6 +3,7 @@
 실행: python 4_live_find.py   (1_capture_pair.py로 바닥을 먼저 찍는다)
 연습: python 4_live_find.py sample   (카메라 없이. 0_make_sample.py가 만든 captures/sample의 연습 영상을 계속 보여 주고, 저장 파일도 captures/sample 안에만 쓴다. 카메라 차례 전에 빈칸 두 곳이 맞는지 본다)
 조작: ] = H_MIN 1 mm 올리기, [ = 1 mm 내리기 (3_find_objects.py 파일 값은 그대로다)
+      - = H_MIN 10 mm 내리기(최소 1 mm), = 키로 10 mm 올리기
       s = 지금 화면 저장, a~h = 확인 실험 a~h의 화면 저장, q 또는 Esc = 종료
 결과: captures/live_000.png, live_001.png …, captures/live_a.png ~ live_h.png, captures/live_log.csv (연습은 captures/sample 안)
 - a~h 키는 화면을 live_<글자>.png로 저장하고, 실험 글자·찾은 개수·H_MIN·각도를 live_log.csv 끝에 덧붙인다.
@@ -106,6 +107,10 @@ def main() -> None:
                 fo.H_MIN += 1.0
             if key == ord("["):
                 fo.H_MIN = max(fo.H_MIN - 1.0, 1.0)
+            if key == ord("-"):
+                fo.H_MIN = max(fo.H_MIN - 10.0, 1.0)
+            if key == ord("="):
+                fo.H_MIN += 10.0
             if key != -1 and chr(key & 0xFF) in EXPERIMENT_KEYS:
                 log_experiment(chr(key & 0xFF), view, objects)
             if key == ord("s"):
