@@ -33,3 +33,7 @@ code/D8/run_log.csv
 code/D9/demo_log.csv
 code/D9/결과보고서.*
 code/D3/조원_D3/
+code/D9/app_log.csv
+code/D9/calib_board.json
+code/D9/gripper.json
+code/D9/calib
