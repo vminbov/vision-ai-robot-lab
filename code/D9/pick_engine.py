@@ -6,10 +6,17 @@
   erase_object(...)      연습 장면에서 옮긴 물체를 바닥 depth와 바닥 색으로 지운다
 - 경로·검사·이동은 D7 2_move_path.py, D6 robot_io.py, D8 gripper_io.py를 파일 그대로 불러 쓴다(고치지 않는다)
 - 놓을 곳: D7 place.json 점을 격자 첫 칸으로 두고 place_grid.json의 칸 수·간격으로 칸을 만든다. 쓴 칸은 captures/slots.json
-- pick_settings.json이 있으면 DOWN_MM, JAW_OFFSET_FROM_TOOL_X_DEG, WRIST_RZ_RANGE_DEG를 move_path 모듈 값 대신 쓴다(plan 동안만)
+- pick_settings.json이 있으면 SAFE_Z_MM, DOWN_MM, JAW_OFFSET_FROM_TOOL_X_DEG, WRIST_RZ_RANGE_DEG를 move_path 모듈 값 대신 쓴다(plan 동안만)
+  그리퍼를 달면 플랜지가 그리퍼 길이만큼 높아져 D7의 SAFE_Z_MM 200에 팔이 닿지 않을 수 있다. 그때 SAFE_Z_MM을 낮춘다
+- 도달 검사: plan은 경유점마다 D3 robot_view.py의 HCR-3A 모델 역기구학으로 플랜지 자세(손가락 끝 − tool_offset_mm)를 풀어 본다.
+  하나라도 풀리지 않으면 경로를 만들지 않는다. 모델 기준이라 실물과 다를 수 있다
   jaw_symmetry_deg: 2지 그리퍼 180(D7 그대로), 3지 120. D7 fold_jaw_turn은 180° 고정이라, plan 동안 모듈의 fold_jaw_turn을 같은 식에 N°를 넣은 함수로 바꿔 끼운다
+  GRIP_DEPTH_MM: 있으면 2번(집는 높이)·5번(놓는 높이)을 윗면 + DOWN_MM 대신 윗면 − GRIP_DEPTH_MM(손가락 끝)으로 바꾼다. D7은 그리퍼가 없는 날이라 고치지 않는다
+    깊이 검사(작업대, 턱 받침)와 내리는 식은 D8 grasp_check.py의 checked_depth, lower_to_depth다. 실제 장비 plan은 D8 gripper_io.py의 JAW_LENGTH_MM이 비어 있으면 멈춘다
+- 집기 전 검사: 실제 장비 plan은 D8 grasp_check.py로 세 턱이 내려갈 자리가 비었는지 D5 장면 depth에서 본다. 걸리면 경로를 만들지 않는다. 연습 plan은 건너뛴다
 실행: 앱(9_app.py)이 부른다. 단독 실행 없음
-읽는 파일: ../D6/base_target.json, ../D6/robot.json, ../D6/offset.json(있으면), ../D7/place.json, ../D7/2_move_path.py, ../D8/gripper_io.py, place_grid.json, pick_settings.json, captures/slots.json
+읽는 파일: ../D6/base_target.json, ../D6/robot.json, ../D6/offset.json(연습은 없어도 된다), ../D7/place.json, ../D7/2_move_path.py, ../D8/gripper_io.py, ../D3/robot_view.py, ../D3/robot_model/hcr3a.npz, place_grid.json, pick_settings.json, captures/slots.json
+          실제 장비 plan은 ../D8/grasp_check.py와 그 파일이 읽는 ../D5/target.json(장면 depth·마스크), ../D6/intrinsics.json, ../D6/T_base_cam.json도 읽는다
 쓰는 파일: captures/slots.json, app_log.csv
 """
 
@@ -37,8 +44,10 @@ LOG_HEADER = [
     "grip_z_mm", "place_x_mm", "place_y_mm", "expected_total_s", "actual_total_s", "do_on_waypoint", "do_off_waypoint",
     "completed", "result", "wait_ok", "overrides",
 ]
-SETTING_KEYS = ("DOWN_MM", "JAW_OFFSET_FROM_TOOL_X_DEG", "WRIST_RZ_RANGE_DEG")
+SETTING_KEYS = ("SAFE_Z_MM", "DOWN_MM", "JAW_OFFSET_FROM_TOOL_X_DEG", "WRIST_RZ_RANGE_DEG")
+JAW_DRAW_LENGTH_MM = 28.0  # D8 gripper_io.py의 JAW_LENGTH_MM이 비어 있을 때 디지털 트윈이 그리는 턱 길이(도면의 턱 막대 길이. D7 path_sim.py와 같은 값)
 MISMATCH = "확인 번호가 맞지 않습니다. 경로를 다시 만든 뒤 새 확인 번호로 동작하세요. 로봇은 움직이지 않았습니다."
+STALE = "경로를 만든 뒤 ../D6/base_target.json이나 ../D6/offset.json이 바뀌었습니다. 경로를 다시 만드세요."
 
 _modules: dict[Path, ModuleType] = {}  # shortcut: 한 번 불러온 D6~D8 모듈은 앱을 다시 켜기 전까지 다시 읽지 않는다
 _latest: dict = {}  # 마지막 plan 결과. 한 번에 한 실행만 돈다(스펙 5절)
@@ -85,6 +94,78 @@ def _load_gripper_io(root: Path | None) -> ModuleType:
     return _modules[key]
 
 
+def _load_robot_view(root: Path | None) -> ModuleType | None:
+    """D3 robot_view.py(HCR-3A 모델·역기구학). robot_view.py나 robot_model/hcr3a.npz가 없으면 None."""
+    d3 = _dirs(root)[0] / "D3"
+    if not ((d3 / "robot_view.py").exists() and (d3 / "robot_model" / "hcr3a.npz").exists()):
+        return None
+    key = d3.resolve()
+    if key not in _modules:
+        _modules[key] = _load_file(f"_d9_robot_view_{len(_modules)}", d3 / "robot_view.py", d3)
+    return _modules[key]
+
+
+def _flange_from_tip(view: ModuleType, dh, real: bool, limits) -> tuple[np.ndarray, np.ndarray | None]:
+    """(손가락 끝 자세 → HCR-3A 모델 플랜지 4×4, 촬영 대기 관절값 또는 None).
+
+    플랜지 = 손가락 끝에서 tool_offset_mm만큼 도구 Z축으로 뺀 자리. 실제 장비는 저장한 촬영 대기 관절값·플랜지 자세 한 쌍으로
+    로봇이 보고한 플랜지 좌표계와 모델 플랜지 좌표계의 차이를 맞춘다. 연습 로봇은 관절값이 없어 촬영 대기 자세 자리에서 구한다."""
+    to_flange = np.eye(4)
+    to_flange[2, 3] = -limits.tool_offset_mm
+    if real and limits.home_joints_deg is not None:
+        home = np.array(limits.home_joints_deg, dtype=float)
+        if limits.home_pose is not None:
+            to_flange = to_flange @ np.linalg.inv(view.pose_matrix(view.pose6(limits.home_pose))) @ view.link_frames(dh, home)[6]
+        return to_flange, home
+    return to_flange, None if limits.home_pose is None else view.practice_joints(dh, limits.home_pose)
+
+
+def gripper_shape(root: Path | None, real: bool, limits) -> tuple[dict | None, str]:
+    """디지털 트윈이 그릴 그리퍼와 못 그리는 이유 한 줄. 그리퍼가 6번 축 플랜지에 달린 모양은 값 둘로 정한다:
+    길이(robot.json의 tool_offset_mm)와 첫 턱이 도구 X축에서 돌아간 각도(JAW_OFFSET_FROM_TOOL_X_DEG, pick_settings.json이 있으면 그 값).
+
+    tip은 모델 플랜지에서 본 손가락 끝 좌표계(4×4)다. 턱 치수는 D8 gripper_io.py에서 읽는다."""
+    view = _load_robot_view(root)
+    if view is None:
+        return None, ""  # 로봇을 못 그리는 이유는 reach가 알린다
+    if limits.tool_offset_mm <= 0:
+        return None, "D6/robot.json의 tool_offset_mm(그리퍼 길이)이 0이라 그리퍼를 그리지 않았습니다. 연습 파일은 0입니다."
+    jaw = _load_gripper_io(root)
+    sizes = (jaw.JAW_OPEN_DIAMETER_MM, jaw.JAW_CLOSED_DIAMETER_MM, jaw.JAW_THICK_MM, jaw.JAW_WIDTH_MM)
+    if any(size is None for size in sizes):
+        return None, "D8 gripper_io.py의 턱 치수(JAW_…)가 비어 있어 그리퍼를 그리지 않았습니다."
+    offset = read_settings(root).get("JAW_OFFSET_FROM_TOOL_X_DEG")
+    if offset is None:
+        offset = _load_move_path(root).JAW_OFFSET_FROM_TOOL_X_DEG
+    to_flange, _ = _flange_from_tip(view, view.load_dh(), real, limits)
+    return {
+        "tip": np.linalg.inv(to_flange).round(3).tolist(), "length_mm": limits.tool_offset_mm, "jaw_offset_deg": float(offset),
+        "open_mm": sizes[0], "closed_mm": sizes[1], "thick_mm": sizes[2], "width_mm": sizes[3],
+        "jaw_length_mm": min(jaw.JAW_LENGTH_MM or JAW_DRAW_LENGTH_MM, limits.tool_offset_mm),
+    }, ""
+
+
+def reach(root: Path | None, real: bool, limits, poses: list) -> tuple[list | None, list, str]:
+    """D3 HCR-3A 모델 관절값: (촬영 대기 자세, 경유점마다, 못 푼 이유 한 줄). poses는 손가락 끝 자세.
+
+    손가락 끝 자세를 플랜지로 바꾸는 식은 _flange_from_tip이다.
+    촬영 대기 자세를 풀지 못해도 경유점은 시작 자세 여러 개로 풀어 본다. 경유점 n을 못 풀면 그 앞까지만 돌려준다."""
+    view = _load_robot_view(root)
+    if view is None:
+        return None, [], "D3 robot_view.py·robot_model/hcr3a.npz가 없어 HCR-3A 모델로 팔이 닿는지 보지 못합니다. D3 폴더를 D9 옆에 두세요."
+    dh = view.load_dh()
+    to_flange, home = _flange_from_tip(view, dh, real, limits)
+    joints, near = [], home
+    for n, pose in enumerate(poses, 1):
+        flange = view.pose_matrix(view.pose6(pose)) @ to_flange
+        seeds = view.PRACTICE_SEEDS if near is None else [near, *view.PRACTICE_SEEDS]
+        near = next((j for s in seeds if (j := view.solve(dh, s, flange)) is not None), None)
+        if near is None:
+            return (None if home is None else home.round(2).tolist()), joints, f"경유점 {n}(손가락 끝 Z {pose.z_mm:.1f} mm)에 HCR-3A 모델 팔이 닿지 않습니다"
+        joints.append(near.round(2).tolist())
+    return (None if home is None else home.round(2).tolist()), joints, ""
+
+
 def load_robot_io(root: Path | None = None) -> ModuleType:
     """D7 2_move_path.py가 쓰는 D6 robot_io 모듈. 앱의 촬영 대기 자세 확인·장비 테스트가 같은 모듈을 쓴다."""
     return _load_move_path(root).robot_io
@@ -93,6 +174,18 @@ def load_robot_io(root: Path | None = None) -> ModuleType:
 def connect_gripper(real: bool, limits, robot, root: Path | None = None):
     """그리퍼에 접속하는 단 하나의 자리. 지금은 D8 gripper_io. 전동 그리퍼(JEGK) 어댑터는 여기만 바꾼다."""
     return _load_gripper_io(root).connect_gripper(real, limits, robot)
+
+
+def gripper_wait_s(root: Path | None = None) -> float:
+    """그리퍼에 여닫기 명령을 준 뒤 반대 명령을 주기까지 기다릴 시간(s). D8 gripper_io.py의 GRIP_WAIT_S와 JEGK_MOVE_S 가운데 긴 쪽이다."""
+    gripper_io = _load_gripper_io(root)
+    return max(gripper_io.GRIP_WAIT_S, gripper_io.JEGK_MOVE_S)
+
+
+def discard() -> None:
+    """마지막 plan의 확인 번호를 버린다. 다시 plan하기 전에는 execute가 로봇을 움직이지 않는다."""
+    if _latest:
+        _latest["used"] = True
 
 
 def read_settings(root: Path | None = None) -> dict:
@@ -190,10 +283,12 @@ def slot_position(first: dict, grid: dict, index: int) -> dict:
 def _read_offset(move_path: ModuleType, d6: Path, real: bool) -> dict | None:
     path = d6 / "offset.json"
     if not path.exists():
+        if real:  # D8 1_pick_place.py와 같다. 보정이 빠진 채 집지 않게 멈춘다
+            raise SystemExit("../D6/offset.json이 없습니다. D6 실습 4의 5회 측정과 python 5_make_offset.py로 만든 뒤 다시 실행하세요. 보정 없이 가려면 앱을 python 9_app.py real nooffset으로 다시 여세요.")
         return None
     offset = move_path.read_json(path, "D6에서 오프셋을 다시 만드세요.")
     if real and offset.get("practice") is not False:
-        raise SystemExit("../D6/offset.json이 연습 값입니다. 실습실 로봇으로 D6에서 잰 offset.json으로 바꾸세요.")
+        raise SystemExit("../D6/offset.json이 연습 값입니다. 실제 로봇으로 D6에서 잰 offset.json으로 바꾸세요.")
     move_path.check_offset(offset)
     return offset
 
@@ -207,6 +302,35 @@ def _check_spots(move_path: ModuleType, target: dict, place: dict) -> None:
             raise SystemExit(f"{label} Z {spot['z_mm']:.1f} mm + DOWN_MM이 SAFE_Z_MM {move_path.SAFE_Z_MM:.0f} mm 이상입니다.")
 
 
+def _load_grasp_check(root: Path | None) -> ModuleType:
+    _, _, _, d8, d9 = _dirs(root)
+    key = (d8 / "grasp_check.py").resolve()
+    if key not in _modules:
+        if not key.exists():
+            raise SystemExit("D8/grasp_check.py가 없습니다. D8 폴더를 D9 옆에 두세요.")
+        _modules[key] = _load_file(f"_d9_grasp_check_{len(_modules)}", key, d9)
+    return _modules[key]
+
+
+def _lower_for_grip(root: Path | None, real: bool, settings: dict, target: dict, spot: dict, path: list[tuple]) -> tuple[list[tuple], float | None]:
+    """pick_settings.json에 GRIP_DEPTH_MM이 있으면 D8 grasp_check.py로 깊이를 검사하고 2번·5번을 윗면 − 깊이로 내린다. (경로, 쓴 깊이 또는 None).
+
+    놓을 곳 윗면(place.json z)도 같은 물체 윗면이라 같은 깊이로 내려야 물체 바닥이 작업대에 닿는다."""
+    if settings.get("GRIP_DEPTH_MM") is None:
+        return path, None
+    checks = _load_grasp_check(root)
+    depth = checks.checked_depth(settings["GRIP_DEPTH_MM"], target.get("height_mm"), _load_gripper_io(root).JAW_LENGTH_MM, real)
+    return checks.lower_to_depth(path, {GRIP_AT: target["z_mm"], RELEASE_AT: spot["z_mm"]}, depth), depth
+
+
+def _grasp_check(root: Path | None, move_path: ModuleType, raw: dict, path: list[tuple]) -> None:
+    """D8 grasp_check.py로 세 턱이 내려갈 자리를 D5 장면 depth에서 본다. 걸리면 SystemExit. 턱 자리는 보정 전 물체 자리(raw)에서 본다."""
+    jaw = _load_gripper_io(root)
+    grip = path[GRIP_AT - 1][1]
+    jaw0_deg = grip.rotation_deg[2] + move_path.JAW_OFFSET_FROM_TOOL_X_DEG
+    _load_grasp_check(root).check(_dirs(root)[0], raw["x_mm"], raw["y_mm"], grip.z_mm, jaw0_deg, jaw.JAW_OPEN_DIAMETER_MM, jaw.JAW_THICK_MM, jaw.JAW_WIDTH_MM, jaw.JAW_CLOSED_DIAMETER_MM)
+
+
 def _rows(move_path: ModuleType, path: list[tuple]) -> list[dict]:
     seconds = move_path.segment_seconds(path)
     return [
@@ -218,23 +342,23 @@ def _rows(move_path: ModuleType, path: list[tuple]) -> list[dict]:
     ]
 
 
-def _plan_inner(real: bool, cls_name: str | None, root: Path | None) -> dict:
+def _plan_inner(real: bool, cls_name: str | None, root: Path | None, nooffset: bool) -> dict:
     move_path = _load_move_path(root)
     robot_io = move_path.robot_io
     _, d6, d7, _, _ = _dirs(root)
     settings = read_settings(root)
     target_path, place_path, robot_path = d6 / "base_target.json", d7 / "place.json", d6 / "robot.json"
     target = move_path.read_json(target_path, "D6 2_to_base.py를 먼저 실행하세요.")
-    place = move_path.read_json(place_path, "D7 폴더에서 0_make_sample.py(연습)나 1_save_place.py(실습실)를 먼저 실행하세요.")
+    place = move_path.read_json(place_path, "D7 폴더에서 0_make_sample.py(연습)나 1_save_place.py(실제 장비)를 먼저 실행하세요.")
     if not robot_path.exists():
         raise SystemExit("../D6/robot.json이 없습니다. D6 폴더에서 0_make_sample.py를 실행하거나 강사의 파일을 받으세요.")
     limits = robot_io.load_limits(robot_path)
     if real:
         for path, data in ((target_path, target), (place_path, place)):
             if data.get("practice") is not False:
-                raise SystemExit(f"{path.as_posix()}이 연습 파일입니다. 실습실 장비로 다시 만드세요.")
+                raise SystemExit(f"{path.as_posix()}이 연습 파일입니다. 실제 장비로 다시 만드세요.")
     raw = target
-    offset = _read_offset(move_path, d6, real)
+    offset = None if nooffset else _read_offset(move_path, d6, real)
     with overrides(move_path, settings) as used:
         target = move_path.apply_offset(raw, offset)
         name = cls_name or target["name"]
@@ -244,29 +368,41 @@ def _plan_inner(real: bool, cls_name: str | None, root: Path | None) -> dict:
         spot = {**place, **{k: slot[k] for k in ("x_mm", "y_mm", "z_mm")}}
         _check_spots(move_path, target, spot)
         path = move_path.grip_path(target, spot, limits)  # D8과 같은 손목 자세. 덮어쓴 JAW·손목 범위·턱 대칭이 여기 반영된다
+        path, depth = _lower_for_grip(root, real, settings, target, spot, path)
+        if depth is not None:
+            used["GRIP_DEPTH_MM"] = depth
         try:
             move_path.check_path(path, limits)
         except robot_io.SafetyError as e:
             raise SystemExit(f"안전 검사: {e} 아무 경유점으로도 움직이지 않았습니다.") from None
+        _, _, why = reach(root, real, limits, [pose for _, pose, _ in path])
+        if why:
+            raise SystemExit(
+                f"도달 검사: {why}. 그리퍼 길이 {limits.tool_offset_mm:g} mm. pick_settings.json의 SAFE_Z_MM(지금 {move_path.SAFE_Z_MM:g} mm)을 낮추거나 "
+                "놓을 곳·물체를 로봇 가까이 둡니다. 아무 경유점으로도 움직이지 않았습니다."
+            )
+        if real:
+            _grasp_check(root, move_path, raw, path)
         rows = _rows(move_path, path)
         grip = {"grip_rz_deg": round(path[0][1].rotation_deg[2], 1)}
     token = secrets.token_hex(4)
     _latest.clear()
     _latest.update(
-        token=token, used=False, real=real, root=root, path=path, limits=limits, target=target, raw=raw, slot=slot, spot=spot,
+        token=token, used=False, real=real, root=root, path=path, limits=limits, target=target, raw=raw, offset=offset, nooffset=nooffset, slot=slot, spot=spot,
         cls=name, overrides=used, expected_s=round(sum(r["expected_s"] or 0.0 for r in rows), 1),
     )
     return {"token": token, "path": rows, "slot": slot, "overrides_used": used, "ok": True, "reason": "", **grip}
 
 
-def plan(real: bool, cls_name: str | None = None, root: Path | None = None) -> dict:
+def plan(real: bool, cls_name: str | None = None, root: Path | None = None, nooffset: bool = False) -> dict:
     """경로를 만들고 검사한다. 로봇에 접속하지 않는다. 실패는 raise하지 않고 ok False와 이유로 돌려준다.
 
     cls_name이 None이면 base_target.json의 name으로 놓을 곳을 고른다. 다시 부르면 이전 확인 번호는 무효다.
+    nooffset이면 D6 offset.json을 읽지 않고 보정 없이 간다(D7 2_move_path.py nooffset과 같다).
     """
     _latest.clear()
     try:
-        return _plan_inner(real, cls_name, root)
+        return _plan_inner(real, cls_name, root, nooffset)
     except SystemExit as e:
         return {"token": None, "path": [], "slot": None, "overrides_used": {}, "ok": False, "reason": str(e)}
 
@@ -357,6 +493,18 @@ def _write_log(p: dict, real: bool, run: _Run) -> None:
         writer.writerow(row)
 
 
+def _inputs_changed(move_path: ModuleType, p: dict) -> str:
+    """plan이 읽은 base_target.json, offset.json이 없어졌거나 값이 바뀌었으면 그 이유, 그대로면 빈 문자열.
+
+    plan 뒤에 D6 1_save_home.py real을 실행하면 두 파일을 지운다. 그 전에 만든 경로로 실제 로봇이 움직이지 않게 execute가 다시 읽는다.
+    """
+    _, d6, _, _, _ = _dirs(p["root"])
+    try:
+        same = move_path.read_json(d6 / "base_target.json", "D6 2_to_base.py를 먼저 실행하세요.") == p["raw"] and (p["nooffset"] or _read_offset(move_path, d6, True) == p["offset"])
+    except SystemExit as e:
+        return str(e)
+    return "" if same else STALE
+
 def execute(token: str, real: bool, root: Path | None = None) -> dict:
     """마지막 plan의 확인 번호와 같고 아직 안 쓴 번호일 때만 로봇을 움직인다. 아니면 로봇 함수를 하나도 부르지 않는다.
 
@@ -373,13 +521,17 @@ def execute(token: str, real: bool, root: Path | None = None) -> dict:
         mods = (_load_move_path(root), _load_gripper_io(root))
     except SystemExit as e:
         return {"ok": False, "reason": str(e), "completed": False, "slot": p["slot"]}
+    changed = _inputs_changed(mods[0], p) if real else ""
+    if changed:
+        return {"ok": False, "reason": f"{changed} 로봇은 움직이지 않았습니다.", "completed": False, "slot": p["slot"]}
     run = _Run()
     _drive(mods, p, real, run)
     if run.started:
         _write_log(p, real, run)
     if run.done:
         _mark_used(root, p["slot"]["key"], p["slot"]["index"])
-    return {"ok": run.done, "reason": run.error or "", "completed": run.done, "slot": p["slot"], "legs_s": [round(s, 2) for s in run.legs]}
+    obj = {"name": p["cls"], "x_mm": p["target"]["x_mm"], "y_mm": p["target"]["y_mm"]}  # 로봇이 가려던 물체 자리(오프셋을 더한 값)
+    return {"ok": run.done, "reason": run.error or "", "completed": run.done, "slot": p["slot"], "legs_s": [round(s, 2) for s in run.legs], "object": obj}
 
 
 def erase_object(color: np.ndarray, depth: np.ndarray, floor_depth, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

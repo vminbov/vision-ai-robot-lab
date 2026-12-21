@@ -4,12 +4,11 @@
 - 관절값(°) 6개 → 링크마다 자리(link_frames). 끝단 자리에서 거꾸로 관절값을 구하는 계산(solve)도 여기 있다
 - 직선 이동은 끝단이 곧게 가도록 길을 잘게 나눠 자리마다 관절값을 구한다(linear_path)
 - 관절 이동은 관절값을 처음에서 끝까지 고르게 바꾼다(joint_path). 끝단이 가는 길은 굽는다
-- 로봇 모양은 robot_model/hcr3a.npz, 카메라 자리는 robot_model/eye_in_hand.json(손-눈 보정 결과 양식)에서 읽는다
+- 로봇 모양은 robot_model/hcr3a.npz에서 읽는다
 - 창은 open3d로 띄운다. 창을 닫거나 Q를 누르면 프로그램이 이어진다
 - 자세 숫자 6개(x, y, z, rx, ry, rz)는 mm와 °이고, 방향은 R = Rz(rz)·Ry(ry)·Rx(rx)다(HCR-3A와 같은 규칙)
 """
 
-import json
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -19,10 +18,6 @@ import numpy as np
 
 FOLDER = Path(__file__).resolve().parent / "robot_model"
 MODEL_PATH = FOLDER / "hcr3a.npz"
-CAMERA_PATH = FOLDER / "eye_in_hand.json"
-CAMERA_SIZE_MM = (145.0, 51.0, 85.0)  # Mech-Eye NANO-GL 겉 치수 (가로, 세로, 깊이)
-CAMERA_VIEW_MM = (110.0, 75.0, 300.0)  # 300 mm 앞에서 보이는 범위의 절반 (가로, 세로)와 그 거리
-VIEW_SHOWN_MM = 120.0  # 카메라가 보는 쪽을 이 길이만큼 선으로 그린다
 WAYPOINT_MM = 2.0  # 직선 이동 길을 이 간격으로 나눈다
 WAYPOINT_DEG = 1.0  # 방향이 바뀌는 이동은 이 각도마다 나눈다
 JUMP_DEG = 10.0  # 이웃한 자리 사이에 관절이 이보다 많이 돌면 그 길로는 못 간다고 본다
@@ -34,7 +29,6 @@ HOLD_FRAMES = (20, 30)  # 처음 자리와 목표 자리에서 멈춰 보여 주
 SHOW = True  # False면 창을 띄우지 않는다. 계산과 검사는 그대로 한다
 
 ROBOT_COLOR = (0.80, 0.81, 0.83)
-CAMERA_COLOR = (0.22, 0.24, 0.28)
 ACCENT = (0.76, 0.25, 0.05)
 GRAY = (0.45, 0.46, 0.50)
 FLOOR_COLOR = (0.93, 0.93, 0.92)
@@ -178,16 +172,9 @@ def load_dh() -> np.ndarray:
     return np.load(MODEL_PATH)["dh"]
 
 
-def camera_on_flange() -> np.ndarray | None:
-    """플랜지에서 본 카메라 자리(4×4, mm). eye_in_hand.json의 T_flange_cam. 파일이 없으면 None."""
-    if not CAMERA_PATH.exists():
-        return None
-    matrix = np.array(json.loads(CAMERA_PATH.read_text(encoding="utf-8")).get("T_flange_cam"), dtype=float)
-    return matrix if matrix.shape == (4, 4) else None
-
 
 class Scene:
-    """창에 그릴 물체들. 로봇 링크, 카메라, 끝단 표시는 set_joints()로 자세를 바꾼다."""
+    """창에 그릴 물체들. 로봇 링크와 끝단 표시는 set_joints()로 자세를 바꾼다."""
 
     def __init__(self, tool: np.ndarray | None = None) -> None:
         import open3d as o3d
@@ -201,9 +188,6 @@ class Scene:
         for i in range(7):
             mesh = self._mesh(data[f"v{i}"], data[f"f{i}"], ROBOT_COLOR)
             self._attach(mesh, i)
-        camera = camera_on_flange()
-        if camera is not None:
-            self._add_camera(camera)
         if np.linalg.norm(self.tool[:3, 3]) > 1.0:
             self._attach(self._moved(o3d.geometry.TriangleMesh.create_sphere(6.0, 12), self.tool, GRAY), 6)
 
@@ -229,17 +213,11 @@ class Scene:
         floor = self.o3d.geometry.TriangleMesh.create_box(800.0, 800.0, 2.0)
         return self._moved(floor, pose_matrix((-400.0, -400.0, -2.0, 0, 0, 0)), FLOOR_COLOR)
 
-    def _add_camera(self, camera: np.ndarray) -> None:
-        """카메라 상자와 보는 쪽 선. 카메라 좌표계는 원점이 렌즈, Z가 앞, X가 사진 오른쪽, Y가 아래다."""
-        w, h, d = CAMERA_SIZE_MM
-        box = self.o3d.geometry.TriangleMesh.create_box(w, h, d)
-        box.translate((-w / 2, -h / 2, -d))
-        self._attach(self._moved(box, camera, CAMERA_COLOR), 6)
-        x, y, z = (v * VIEW_SHOWN_MM / CAMERA_VIEW_MM[2] for v in CAMERA_VIEW_MM)
-        corners = np.array([[0, 0, 0], [x, y, z], [x, -y, z], [-x, -y, z], [-x, y, z]])
-        lines = self.o3d.geometry.LineSet(self.o3d.utility.Vector3dVector(corners @ camera[:3, :3].T + camera[:3, 3]), self.o3d.utility.Vector2iVector([[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [2, 3], [3, 4], [4, 1]]))
-        lines.paint_uniform_color(CAMERA_COLOR)
-        self._attach(lines, 6)
+    def add_tool_shape(self, mesh, color) -> None:
+        """플랜지에 붙어 같이 움직이는 모양을 더한다(플랜지 좌표, mm). 창을 띄우기 전에 부른다."""
+        mesh.paint_uniform_color(color)
+        mesh.compute_vertex_normals()
+        self._attach(mesh, 6)
 
     def tool_point(self, joints_deg) -> np.ndarray:
         """그 관절값에서 끝단(TCP)의 자리(mm)."""
@@ -311,7 +289,7 @@ def practice_joints(dh: np.ndarray, pose, near=None):
 class Preview:
     """움직이기 전에 화면 속 로봇으로 먼저 보여 준다.
 
-    실습실 로봇은 로봇이 준 관절값으로 그린다. 그 관절값으로 계산한 플랜지가 로봇이 준 플랜지와 다르면
+    실제 로봇은 로봇이 준 관절값으로 그린다. 그 관절값으로 계산한 플랜지가 로봇이 준 플랜지와 다르면
     모델이 이 로봇과 맞지 않는 것이므로 그리지 않는다. 연습 로봇은 관절값이 없어서 끝단 자리에서 거꾸로 구한다.
     """
 
@@ -464,6 +442,30 @@ def play(scene: Scene, paths, title: str) -> bool:
     print("시뮬레이션 창을 띄웠습니다. 다 봤으면 창을 닫으세요(Q).")
     i = 0
     while window.poll_events():
+        _redraw(window, scene, shown[i])
+        time.sleep(FRAME_S)
+        i = (i + 1) % len(shown)
+    window.destroy_window()
+    return True
+
+
+def play_steps(scene: Scene, paths, names, title: str) -> bool:
+    """창을 띄워 paths를 구간 하나씩 되풀이해 보여 준다. Space나 →는 다음 구간, ←는 앞 구간이다. 창을 닫거나 Q를 누르면 돌아온다. 창을 못 띄우면 False."""
+    window = _window(scene, title, keys=True)
+    if window is None:
+        return False
+    turns = []
+    for key, turn in ((32, 1), (262, 1), (263, -1)):  # Space, →, ←
+        window.register_key_callback(key, lambda _window, t=turn: turns.append(t) or False)
+    print("시뮬레이션 창을 띄웠습니다. Space나 →를 누르면 다음 구간, ←는 앞 구간입니다. 다 봤으면 창을 닫으세요(Q).")
+    step, shown, i = -1, [], 0
+    turns.append(1)  # 첫 구간부터 보여 준다
+    while window.poll_events():
+        if turns:
+            step = min(len(paths) - 1, max(0, step + turns[0]))
+            turns.clear()  # 그리는 동안 쌓인 입력은 버린다
+            shown, i = frames_of([paths[step]]), 0
+            print(f"  시뮬레이션 {step + 1}/{len(paths)}: {names[step]}")
         _redraw(window, scene, shown[i])
         time.sleep(FRAME_S)
         i = (i + 1) % len(shown)
