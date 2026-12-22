@@ -18,7 +18,7 @@ pts = np.array([
 x, y, z = pts[:, 0], pts[:, 1], pts[:, 2]
 # TODO(빈칸): z = a·x + b·y + c의 설계 행렬을 만든다. 열 셋: x, y, 모두 1인 열.
 # 사용법: np.column_stack([열1, 열2, 열3])은 같은 길이의 열을 옆으로 붙여 N × 3 행렬을 만든다. 모두 1인 열은 np.ones(len(x))다. 예: np.column_stack([x, np.ones(len(x))])
-design = ____
+design = np.column_stack([x, y, np.ones(len(x))])
 a, b, c = np.linalg.lstsq(design, z, rcond=None)[0]
 rms = np.sqrt(np.mean((design @ np.array([a, b, c]) - z) ** 2))
 print(f"a = {a:.3f}, b = {b:.3f}, c = {c:.1f} mm")

@@ -15,5 +15,5 @@ print("각도 0°면 꼭짓점:", round(u + dx * px_per_mm, 1), round(v + dy * p
 print("x 방향:", round(u + (dx * c - dy * s) * px_per_mm, 1))
 # TODO(빈칸): 돌린 y를 쓴다. x는 dx * c - dy * s였다.
 # 사용법: 회전은 x' = x·cos − y·sin, y' = x·sin + y·cos다. 위 줄의 x'와 짝이 되는 y' 식을 쓰고 px_per_mm를 곱해 mm를 px로 바꾼다.
-y_px = round(v + (____) * px_per_mm, 1)
+y_px = round(v + (dx * s + dy * c) * px_per_mm, 1)
 print("y 방향:", y_px)

@@ -39,8 +39,8 @@ OFFSET_PATH = D6_DIR / "offset.json"
 PLACE_PATH = Path("place.json")
 SAFE_Z_MM = 200.0  # 옮길 때 높이(끝단 Z, 베이스 기준). 작업대 위 가장 높은 물건 윗면 Z + DOWN_MM보다 높게.
 DOWN_MM = 50.0  # 내려갔을 때 물체 윗면에서 끝단까지. 오늘은 집지 않으므로 물체에 닿지 않게 둔다
-TRAVEL_MM_S = 20.0  # 옮길 때 높이에서 움직이는 속도. 조 설정 속도는 robot.json의 speed_max_mm_s 이하로 (실제 장비 상한 20 mm/s)
-NEAR_MM_S = 20.0  # 물체 가까이에서 내려가고 올라오는 속도
+TRAVEL_MM_S = 5.0  # 옮길 때 높이에서 움직이는 속도. 조 설정 속도는 robot.json의 speed_max_mm_s 이하로 (실제 장비 상한 20 mm/s)
+NEAR_MM_S = 3.0  # 물체 가까이에서 내려가고 올라오는 속도
 SAME_SPOT_MM = 50.0  # 물체와 놓을 곳이 이보다 가까우면 같은 자리로 본다
 OFFSET_LIMIT_MM = 20.0  # D6 보정의 크기(√(dx²+dy²))가 이보다 크면 단위나 부호를 잘못 넣은 것으로 보고 멈춘다
 LOG_PATH = Path("captures") / "path_log.csv"
@@ -69,7 +69,7 @@ def make_path(target: dict, place: dict, rotation: tuple[float, float, float]) -
         ("집는 높이", at(target, target["z_mm"] + DOWN_MM), NEAR_MM_S),
         ("다시 물체 위", at(target, SAFE_Z_MM), NEAR_MM_S),
         # TODO(빈칸): 4번 "놓을 곳 위". 1번 줄처럼 (이름, at(어디, 몇 높이), 속도)로 쓴다.
-        ____,
+        ("놓을 곳 위", at(place, SAFE_Z_MM), TRAVEL_MM_S),
         ("놓는 높이", at(place, place["z_mm"] + DOWN_MM), NEAR_MM_S),
         ("다시 놓을 곳 위", at(place, SAFE_Z_MM), NEAR_MM_S),
     ]
@@ -81,8 +81,8 @@ def apply_offset(target: dict, offset: dict | None) -> dict:
     if offset is None:
         return corrected
     # TODO(빈칸): 보정한 X = 물체 X + dx_mm, 보정한 Y = 물체 Y + dy_mm. D6 5_make_offset.py의 dx_mm는 「목표에 더할 값」이다
-    corrected["x_mm"] = ____
-    corrected["y_mm"] = ____
+    corrected["x_mm"] = target["x_mm"] + offset["dx_mm"]
+    corrected["y_mm"] = target["y_mm"] + offset["dy_mm"]
     return corrected
 
 
@@ -90,7 +90,7 @@ def choose_place(place: dict, name: str) -> dict:
     """물체 이름(클래스)의 놓을 곳을 돌려준다. place["by_class"]에 name이 있으면 그 자리의 x_mm, y_mm, z_mm, 없으면 place 자신(공통 놓을 곳)이다."""
     by_class = place.get("by_class") or {}
     # TODO(빈칸): by_class에 name이 들어 있는지 묻는 조건을 쓴다
-    if ____:
+    if name in by_class:
         return {**place, **by_class[name]}
     return place
 
@@ -340,7 +340,7 @@ def checked_path(raw: dict, target: dict, offset: dict | None, place: dict, name
     return path
 
 
-def show_simulation(robot, real: bool, limits: robot_io.Limits, path: list[tuple], tops: list[tuple] | None = None) -> None:
+def show_simulation(robot, real: bool, limits: robot_io.Limits, path: list[tuple], tops: list[tuple] | None = None) -> bool | None:
     """움직이기 전에 화면 속 로봇으로 경로를 구간마다 보여 준다(path_sim.py). 그릴 수 없으면 이유만 출력하고 넘어간다.
 
     tops는 회색 공으로 그릴 물체 윗면과 놓을 곳 윗면이다. 비우면 2번·5번에서 DOWN_MM을 뺀 자리를 쓴다(D8은 집는 깊이가 있어 직접 준다)."""
@@ -349,7 +349,7 @@ def show_simulation(robot, real: bool, limits: robot_io.Limits, path: list[tuple
         return
     if tops is None:
         tops = [(pose.x_mm, pose.y_mm, pose.z_mm - DOWN_MM) for _, pose, _ in (path[1], path[4])]
-    importlib.import_module("path_sim").show(robot_io, robot, real, limits, path, tops, JAW_OFFSET_FROM_TOOL_X_DEG)
+    return importlib.import_module("path_sim").show(robot_io, robot, real, limits, path, tops, JAW_OFFSET_FROM_TOOL_X_DEG)
 
 
 def run_path(real: bool, measure: bool, limits: robot_io.Limits, path: list[tuple], raw: dict, info: dict, recheck: Callable[[], None], sim: bool = False) -> list[float]:
@@ -366,7 +366,9 @@ def run_path(real: bool, measure: bool, limits: robot_io.Limits, path: list[tupl
         robot = robot_io.connect(real, limits)  # 실제 장비면 펜던트 브리지 스크립트가 접속할 때까지 기다린다
         if real or sim:
             where = "움직이기 전 시뮬레이션"
-            show_simulation(robot, real, limits, path)
+            shown = show_simulation(robot, real, limits, path)
+            if not real and sim and not shown:
+                raise SystemExit("3D 경로 전체를 표시하지 못해 연습 실행과 완주 기록을 생략합니다.")
         where = "홈 포즈 확인"
         if real:
             input("위 경로를 확인했고, 비상정지 버튼 옆에 한 사람이 서 있고 로봇 주변이 비었으면 Enter > ")
@@ -403,7 +405,10 @@ def main() -> None:
     dx, dy = (0.0, 0.0) if offset is None else (offset["dx_mm"], offset["dy_mm"])
     info = {"place": label, "offset_used": int(offset is not None), "offset_dx_mm": dx, "offset_dy_mm": dy, "measure": int(measure)}
     times = run_path(real, measure, limits, path, raw, info, lambda: check_unchanged(raw, offset, nooffset), sim)
-    print("완주: 경유점 6개를 모두 지나 홈 포즈로 돌아왔습니다.")
+    if not real:
+        print("연습 로봇의 좌표 명령 6개와 홈 복귀 처리가 끝났습니다. 실제 도달 여부는 검증하지 않습니다.")
+    else:
+        print("완주: 경유점 6개를 모두 지나 홈 포즈로 돌아왔습니다.")
     if real:
         expected = sum(s for s in segment_seconds(path) if s is not None)
         print(f"2~6번 합계: 예상 {expected:.1f} s, 실제 {sum(times[1:]):.1f} s")

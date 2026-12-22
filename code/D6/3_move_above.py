@@ -22,7 +22,7 @@ import robot_io
 
 BASE_PATH = Path("base_target.json")
 CLEARANCE_MM = 100.0  # 띄우는 높이: 물체 윗면에서 끝단까지 높이(mm). 끝단 길이와 TCP 설정(로봇에 끝단 위치를 알려 주는 설정)은 강사가 확인한다
-SPEED_MM_S = 20.0  # robot.json의 speed_max_mm_s 이하
+SPEED_MM_S = 5.0  # robot.json의 speed_max_mm_s 이하
 LOW_CLEARANCE_MM = 50.0  # low 이동의 띄우는 높이
 OFFSET_PATH = Path("offset.json")
 KINDS = ("repeat", "low", "offset")  # real 뒤에 붙일 수 있는 이동 종류. 안 붙이면 trial(5회 측정)

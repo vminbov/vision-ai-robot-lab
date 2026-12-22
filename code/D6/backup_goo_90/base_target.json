@@ -1,0 +1,23 @@
+{
+  "name": "black_box",
+  "x_mm": 352.7,
+  "y_mm": -137.4,
+  "z_mm": 43.0,
+  "table_z_mm": -28.8,
+  "height_mm": 71.8,
+  "yaw_base_deg": 2.2,
+  "spread_ratio": 1.58,
+  "points": 64608,
+  "image_angle_deg": -90.0,
+  "one_point_mm": [
+    353.0,
+    -136.8,
+    41.7
+  ],
+  "camera_mm": [
+    12.3,
+    -6.3,
+    462.6
+  ],
+  "practice": false
+}

@@ -172,6 +172,7 @@ def shoot_pairs(board: dict) -> None:
                 print("보드 못 찾음: 이 자세는 저장하지 않았습니다. 반사가 없게 자세를 바꾸세요. ChArUco는 안쪽 모서리가 6개 이상 보이면 되고, 체스보드는 사진 안에 다 들어와야 합니다.")
                 continue
             pose, joints = home.read_real(ip)
+            pose = home.tcp_to_flange(pose)
             name = calib.save_pair([pose.x_mm, pose.y_mm, pose.z_mm, *pose.rotation_deg], t_cam_board, color, PAIR_DIR, joints)
             print(f"저장: {PAIR_DIR.as_posix()}/{name}.json  6번 축 {joints[5]:.1f}°  카메라에서 보드까지 {np.linalg.norm(t_cam_board[:3, 3]):.0f} mm")
     finally:

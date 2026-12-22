@@ -5,7 +5,7 @@
 - FLANGE_TOP_MM은 D3 HCR-3A 모델로 구한 값이다(실물 로봇으로 확인하지 않았다).
 """
 
-GRIPPER_MM = 237.0  # 그리퍼 길이 예시 (몸체 177 mm + 손가락 고정구 60 mm, 실측 전)
+GRIPPER_MM = 177.0  # JEGK-4276, practice estimate
 FLANGE_TOP_MM = {"물체": 399.8, "놓을 곳": 384.6}  # 끝단이 곧게 아래일 때 플랜지가 닿는 가장 높은 Z (mm). 물체 (423.8, -34.4), 놓을 곳 (400.0, 200.0)
 path = [
     ("1 물체 위", "물체", 200.0),
@@ -19,6 +19,6 @@ path = [
 for name, side, tip_z in path:
     flange_z = tip_z + GRIPPER_MM
     # TODO(빈칸): 플랜지 Z가 그 쪽 FLANGE_TOP_MM 이하이면 True인 식을 쓴다
-    ok = ____
+    ok = flange_z <= FLANGE_TOP_MM[side]
     print(f"{name}: 손가락 끝 Z {tip_z:.1f} → 플랜지 Z {flange_z:.1f} mm", "닿는다" if ok else f"닿지 않는다 ({side} 쪽 {FLANGE_TOP_MM[side]:.1f} mm)")
 print(f"SAFE_Z_MM 위쪽 끝 (그리퍼 {GRIPPER_MM:.0f} mm): {min(FLANGE_TOP_MM.values()) - GRIPPER_MM:.1f} mm")

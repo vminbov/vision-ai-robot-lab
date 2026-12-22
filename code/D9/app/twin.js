@@ -142,17 +142,88 @@ function addRobot(d) {
   if (d.gripper) addGripper(d.gripper);
 }
 
-/** D7 path_sim.add_gripper와 같은 모양: 몸체(어림 기둥), 다 벌린 세 턱, 손가락 끝에서 각 턱으로 가는 파란 선, 턱 안쪽 면이 닿는 파란 원 둘(벌림, 닫음). */
+// D7 JEGK-4276 STEP mesh in mm. Each block: uint32 counts (vertices, indices),
+// float32 XYZ, uint16 indices, 4-byte alignment. Body, fittings, then 3 x 4 jaw parts.
+let cadParts;
+async function loadGripperCAD() {
+  if (cadParts) return;
+  try {
+    const response = await fetch("./jegk_4276.bin");
+    if (!response.ok) throw new Error(response.statusText);
+    const buf = await response.arrayBuffer();
+    let pos = 0;
+    const parts = Array.from({length: 14}, () => {
+      const [nv, ni] = new Uint32Array(buf, pos, 2);
+      pos += 8;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(buf, pos, nv * 3), 3));
+      pos += nv * 12;
+      geo.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, pos, ni), 1));
+      pos = (pos + ni * 2 + 3) & ~3;
+      geo.computeVertexNormals();
+      return geo;
+    });
+    if (pos !== buf.byteLength) throw new Error("CAD 데이터 길이 오류");
+    cadParts = parts;
+  } catch (err) {
+    console.warn("JEGK CAD 로드 실패. 기본 모형 사용", err);
+  }
+}
+
+const cadDark = mat("#35414d", {metalness: 0.27, roughness: 0.48, side: THREE.DoubleSide});
+const cadSteel = mat("#bac5cf", {metalness: 0.35, roughness: 0.36, side: THREE.DoubleSide});
+const cadJaw = mat("#222831", {roughness: 0.48, side: THREE.DoubleSide});
+function attachCAD(group, g) {
+  const base = new THREE.Group();
+  // group is the TCP frame. Invert its offset so the CAD mounting face stays on the flange.
+  base.matrixAutoUpdate = false;
+  base.matrix.set(...g.tip.flat()).invert().multiply(
+    new THREE.Matrix4().makeRotationZ(-g.jaw_offset_deg * Math.PI / 180));
+  group.add(base);
+  const part = (i, material) => new THREE.Mesh(cadParts[i], material);
+  base.add(part(0, cadDark), part(1, cadSteel));
+  return [0, 1, 2].map(n => {
+    const arm = new THREE.Group(), first = 2 + n * 4;
+    arm.rotation.z = n * 2 * Math.PI / 3;
+    base.add(arm);
+    const links = [[24.5, 97], [39, 91.5]].map(([x, z], i) => {
+      const pivot = new THREE.Group(), link = part(first + i, cadDark);
+      pivot.position.set(x, 0, z);
+      link.position.set(-x, 0, -z);
+      pivot.add(link);
+      arm.add(pivot);
+      return pivot;
+    });
+    const jaw = new THREE.Group();
+    jaw.add(part(first + 2, cadJaw), part(first + 3, cadSteel));
+    arm.add(jaw);
+    return { links, jaw };
+  });
+}
+
+// Approximate 45 mm parallel linkage from the open STEP pose. Display only.
+function animateCAD(arms, travel) {
+  const dx = 29.32, dz = 34.138;
+  const angle = Math.atan2(dx, dz);
+  const length = Math.hypot(dx, dz);
+  const next = Math.asin(THREE.MathUtils.clamp((dx - travel) / length, -1, 1));
+  for (const { links, jaw } of arms) {
+    for (const link of links) link.rotation.y = next - angle;
+    jaw.position.set(length * Math.sin(next) - dx, 0, length * Math.cos(next) - dz);
+  }
+}
+
 function addGripper(g) {
   const group = new THREE.Group(), r = g.open_mm / 2, len = g.jaw_length_mm, arms = [];
   group.matrixAutoUpdate = false;
-  if (g.length_mm > len) {  // 몸체: 플랜지 면에서 턱이 시작하는 곳까지
+  const cad = cadParts ? attachCAD(group, g) : null;
+  if (!cad && g.length_mm > len) {  // 몸체: 플랜지 면에서 턱이 시작하는 곳까지
     const body = new THREE.Mesh(new THREE.CylinderGeometry(g.closed_mm / 2 + g.thick_mm, g.closed_mm / 2 + g.thick_mm, g.length_mm - len, 24), mat(COLORS.body));
     body.rotation.x = Math.PI / 2;  // 기둥 축을 도구 Z축으로
     body.position.z = -(g.length_mm + len) / 2;
     group.add(body);
   }
-  for (let n = 0; n < 3; n += 1) {
+  if (!cad) for (let n = 0; n < 3; n += 1) {
     const arm = new THREE.Group();
     arm.rotation.z = (-(g.jaw_offset_deg + n * 120) * Math.PI) / 180;  // 끝단이 아래를 보면 도구 Z축이 베이스 Z축과 반대라 부호를 바꾼다(D7 jaw_angles)
     const jaw = new THREE.Mesh(new THREE.BoxGeometry(g.thick_mm, g.width_mm, len), mat(COLORS.jaw));
@@ -169,14 +240,15 @@ function addGripper(g) {
     for (let k = 0; k <= 48; k += 1) ring.push(new THREE.Vector3((d / 2) * Math.cos((k * Math.PI) / 24), (d / 2) * Math.sin((k * Math.PI) / 24), 0));
     group.add(line(ring, COLORS.guide));
   });
-  group.add(label("그리퍼", new THREE.Vector3(0, 0, -g.length_mm / 2), COLORS.jaw, 14));
+  group.add(label(cad ? "JEGK-4276" : "그리퍼", new THREE.Vector3(0, 0, -g.length_mm / 2), COLORS.jaw, 14));
   world.add(group);
-  gripper = { group, tip: new THREE.Matrix4().set(...g.tip.flat()), arms, shape: g };
+  gripper = { group, tip: new THREE.Matrix4().set(...g.tip.flat()), arms, cad, shape: g };
 }
 
 /** 세 턱의 안쪽 면을 가운데에서 r mm인 자리로 옮긴다. 「경로 재생」이 턱을 닫고 열 때 쓴다. */
 function setJaws(r) {
   const g = gripper.shape, open = g.open_mm / 2;
+  if (gripper.cad) return animateCAD(gripper.cad, open - r);
   gripper.arms.forEach(({ jaw, foot, guide }) => {
     jaw.position.x = r + g.thick_mm / 2;
     foot.scale.x = (r + g.thick_mm) / (open + g.thick_mm);
@@ -430,7 +502,7 @@ function writeLegend(d) {
   const target = d.objects.find((o) => o.target), g = gripper && d.gripper;
   const rows = [
     [gripper ? "로봇 손가락 끝" : "로봇 툴 끝", tool.visible ? `${fmt([tool.position.x, tool.position.y, tool.position.z])} mm (${tool.userData.what})` : "촬영 대기 자세가 저장되어 있지 않습니다"],
-    ["그리퍼", g ? `길이 ${g.length_mm} mm(플랜지 면 → 손가락 끝) · 첫 턱 방향 ${g.jaw_offset_deg}°(도구 X축에서) · 턱 안쪽 원 ${g.open_mm} mm(벌림), ${g.closed_mm} mm(닫음) · 경로 재생 때 ${d.grip_at}번에서 닫고 ${d.release_at}번에서 엽니다` : "그리지 않았습니다"],
+    ["그리퍼", g ? `${gripper.cad ? "JEGK-4276 CAD" : "기본 모형"} · 설정 길이 ${g.length_mm} mm(플랜지 면 → 손가락 끝) · 첫 턱 방향 ${g.jaw_offset_deg}°(도구 X축에서) · 턱 안쪽 원 ${g.open_mm} mm(벌림), ${g.closed_mm} mm(닫음) · 경로 재생 때 ${d.grip_at}번에서 닫고 ${d.release_at}번에서 엽니다` : "그리지 않았습니다"],
     ["카메라", d.camera ? `${fmt(d.camera.position)} mm · 보는 방향 ${fmt(d.camera.look)} · ${d.camera.on_wrist ? "손목 카메라(촬영 대기 자세의 자리. 경로 재생 때 로봇과 함께 움직입니다)" : "고정 카메라"}` : "T_base_cam.json을 읽지 못했습니다"],
     ["찍힌 범위", photo ? `찍은 사진을 작업대 높이에 펼쳤습니다. 높이가 있는 물체는 사진에서 바깥쪽으로 밀려 보입니다${cut ? ". 경로 재생 때 사진 속 목표 물체도 함께 옮겨집니다" : ""}` : "사진이 없거나 카메라가 아래를 보지 않아 테두리만 그렸습니다"],
     ["물체", `${d.objects.length}개${target ? ` · 목표 ${target.class} (${fmt([target.x_mm, target.y_mm, target.z_top_mm])}) mm` : ""}`],
@@ -473,7 +545,7 @@ async function load() {
   world = new THREE.Group();
   scene.add(world);
   const z0 = tableZ(data);
-  await loadModel();
+  await Promise.all([loadModel(), data.gripper && loadGripperCAD()]);
   addWorkspace(data, z0);
   addRobot(data);
   addCamera(data, z0);

@@ -15,5 +15,5 @@ objects = [
 
 todo = [o for o in objects if o["label"] in ORDER]
 # TODO(빈칸): 정렬 기준을 튜플로 쓴다. 첫째는 ORDER 안에서 클래스의 자리 ORDER.index(o["label"]), 둘째는 점수가 높을수록 앞이 되게 -o["score"].
-todo.sort(key=lambda o: ____)
+todo.sort(key=lambda o: (ORDER.index(o["label"]), -o["score"]))
 print("집는 순서:", [(o["label"], o["score"]) for o in todo])

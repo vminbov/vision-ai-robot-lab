@@ -35,7 +35,7 @@ def inside_roi(u: float, v: float, roi: tuple[int, int, int, int]) -> bool:
     u0, v0, u1, v1 = roi
     # TODO(빈칸): u가 u0 이상 u1 미만이고, v가 v0 이상 v1 미만이면 True인 식을 쓴다.
     # 사용법: 파이썬은 a <= x < b처럼 비교를 이어 쓸 수 있다. 두 조건은 and로 묶는다.
-    return ____
+    return u0 <= u < u1 and v0 <= v < v1
 
 
 def judge(mask: np.ndarray, roi: tuple[int, int, int, int]) -> tuple[str, float, float, float]:

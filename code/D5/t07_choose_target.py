@@ -13,6 +13,6 @@ objects = [
 ]
 
 # TODO(빈칸): 클래스 번호 o["label"]가 TARGET과 같은 물체만 남기는 조건을 쓴다. [o for o in objects if …]의 … 자리에 들어가는 조건식이다.
-candidates = [o for o in objects if ____]
+candidates = [o for o in objects if o["label"] == TARGET]
 print("후보 수:", len(candidates))
 print("후보 점수:", [o["score"] for o in candidates])

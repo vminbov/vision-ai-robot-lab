@@ -4,8 +4,8 @@
 - 구간 8개: 홈 포즈 → 1 → 2 → 3 → 4 → 5 → 6(직선) → 작업 범위 Z 위쪽 끝까지 곧게 → 홈 포즈(관절 이동). robot_io.move_to, move_home과 같은 순서다
 - 창에서 Space나 →를 누르면 다음 구간, ←는 앞 구간이다. 창을 닫으면(Q) 2_move_path.py가 이어 간다
 - 주황 점은 손가락 끝이 가는 길, 회색 공 두 개는 물체 윗면과 놓을 곳 윗면이다. 작업대와 다른 물건은 그리지 않는다
-- 그리퍼(robot.json의 tool_offset_mm이 0보다 클 때): 몸체, 다 벌린 세 턱, 세 턱 한가운데(손가락 끝)에서 각 턱으로 가는 파란 선, 턱 안쪽 면이 닿는 파란 원 둘(벌렸을 때, 다 닫았을 때).
-  턱 치수는 ../D8/gripper_io.py, 첫 턱의 방향은 2_move_path.py의 JAW_OFFSET_FROM_TOOL_X_DEG에서 읽는다. 몸체는 도면 치수를 옮기지 않아 가는 기둥과 턱 받침 세 개로만 그린 어림 모양이고(실물은 더 굵다), 턱이 여닫는 움직임은 그리지 않는다
+- JEGK-4276 CAD는 저장된 개방 자세 그대로 표시한다. 파란 점은 경로 기준점이며 실제 접촉이나 충돌을 판정하지 않는다.
+- CAD 파일이 없으면 기존 단순 형상으로 표시한다.
 - 그릴 수 없으면(D3 폴더나 open3d가 없음, 모델이 이 로봇과 맞지 않음) 이유를 한 줄 출력하고 False를 돌려준다
 - 화면 속 로봇은 비공식 모델이다. 이동 전 검사와 비상정지 옆 사람을 대신하지 않는다
 필요: ../D3/robot_view.py, ../D3/robot_model/hcr3a.npz, open3d
@@ -61,10 +61,39 @@ def jaw_angles(jaw_offset_deg: float) -> list[float]:
     return [-(jaw_offset_deg + n * 120.0) for n in range(3)]
 
 
+CAD_PATH = Path(__file__).with_name("jegk_4276.npz")
+
+
+def add_jegk(view, scene, tool_offset_mm, jaw_offset_deg):
+    # JEGK-4276-3D-20241021.stp, mm. CAD (-X, Z, Y) → 플랜지 (X, Y, Z).
+    # 장착면은 Z=0, 첫 턱은 +X. 링크 6에 붙이며 TCP 길이로 메시를 늘리지 않는다.
+    colors = [(0.24, 0.27, 0.31), (0.62, 0.66, 0.70), (0.12, 0.15, 0.19)]
+    rotation = view.pose_matrix((0, 0, 0, 0, 0, jaw_angles(jaw_offset_deg)[0]))
+    meshes = []
+    o3d = scene.o3d
+    with np.load(CAD_PATH, allow_pickle=False) as data:
+        for i in range(len(colors)):
+            vertices = o3d.utility.Vector3dVector(data[f"v{i}"].astype(float))
+            faces = o3d.utility.Vector3iVector(data[f"f{i}"])
+            mesh = o3d.geometry.TriangleMesh(vertices, faces)
+            meshes.append(mesh.transform(rotation))
+    for mesh, color in zip(meshes, colors):
+        scene.add_tool_shape(mesh, color)
+    marker = o3d.geometry.TriangleMesh.create_sphere(7.0, 12)
+    scene.add_tool_shape(marker.translate((0, 0, tool_offset_mm)), GUIDE_COLOR)
+    print(f"JEGK-4276 CAD: 벌어진 턱 끝 167.1 mm, 파란 경로 기준점 {tool_offset_mm:g} mm (충돌 판정 없음)")
+
+
 def add_gripper(view, scene, tool_offset_mm: float, jaw_offset_deg: float) -> bool:
-    """플랜지에 그리퍼를 그린다. 그리퍼 길이가 0이거나 턱 치수를 읽지 못하면 그리지 않고 False."""
+    if tool_offset_mm <= 0:
+        return False
+    try:
+        add_jegk(view, scene, tool_offset_mm, jaw_offset_deg)
+        return True
+    except (OSError, ValueError, KeyError, EOFError) as exc:
+        print(f"그리퍼 CAD 로드 실패, 단순 형상 사용: {exc}")
     sizes = jaw_sizes()
-    if tool_offset_mm <= 0 or sizes is None:
+    if sizes is None:
         return False
     open_d, closed_d, thick, width, length = sizes
     length = min(length, tool_offset_mm)
@@ -143,4 +172,25 @@ def show(robot_io, robot, real: bool, limits, path: list[tuple], tops, jaw_offse
     scene.add_dots([np.array(top, dtype=float) for top in tops], view.GRAY, 8.0)
     for joints in paths:
         scene.add_path(joints)
+    if not real and len(paths) < len(path) + 2:
+        print("3D 경로 일부만 표시합니다. 마지막 구간은 미완료입니다.")
+        view.play_steps(scene, paths, names, "부분 경로 | Q = 종료")
+        return False
     return view.play_steps(scene, paths, names, "움직이기 전 시뮬레이션: Space = 다음 구간, 창을 닫으면 이어 간다")
+
+
+if __name__ == "__main__":
+    # python path_sim.py: 경로 계산 없이 그리퍼와 기준점만 확인한다.
+    import json
+    import open3d as o3d
+    from types import SimpleNamespace
+
+    config = Path(__file__).resolve().parents[1] / "D6" / "robot.json"
+    length = json.loads(config.read_text(encoding="utf-8"))["tool_offset_mm"]
+    parts = []
+    display = SimpleNamespace(o3d=o3d, add_tool_shape=lambda mesh, color: parts.append(
+        mesh.paint_uniform_color(color).compute_vertex_normals()))
+    add_jegk(load_view(), display, length, 0.0)
+    o3d.visualization.draw_geometries(parts, window_name="JEGK-4276 | flange +Z",
+                                     front=[0.8, -0.6, 0.35], up=[0, 0, -1],
+                                     lookat=[0, 0, 84], zoom=0.75)

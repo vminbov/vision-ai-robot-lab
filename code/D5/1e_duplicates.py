@@ -35,7 +35,7 @@ def overlap_ratio(a: np.ndarray, b: np.ndarray) -> float:
         return 0.0
     # TODO(빈칸): 두 마스크가 모두 True인 픽셀 수를 smaller로 나눈다.
     # 사용법: bool 배열 a & b는 둘 다 True인 칸만 True다. .sum()은 True 개수를 센다.
-    return float(____)
+    return float(np.logical_and(a, b).sum() / smaller)
 
 
 @torch.no_grad()
